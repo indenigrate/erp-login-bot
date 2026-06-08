@@ -4,6 +4,7 @@
 // Learn more: https://docs.val.town/vals/email/
 import { email } from "https://esm.town/v/std/email";
 import { extractOtp, saveOtp } from "./db.ts";
+import { encryptOtp } from "./crypto.ts";
 
 interface Email {
   from: string;
@@ -68,6 +69,22 @@ export default async function (e: Email) {
     return;
   }
 
-  await saveOtp(code, e.from, e.subject ?? null);
-  console.log(`Stored OTP ${code} from ${e.from} ("${e.subject ?? ""}")`);
+  const token = Deno.env.get("OTP_API_TOKEN");
+  let codeToSave = code;
+  
+  if (token) {
+    console.log("OTP_API_TOKEN found, encrypting OTP before storage...");
+    try {
+      const encryptedData = await encryptOtp(code, token);
+      codeToSave = JSON.stringify(encryptedData);
+    } catch (err) {
+      console.error("Encryption failed:", err);
+      // Fallback or handle error. Here we store plaintext if encryption fails, 
+      // but ideally we should throw. Let's throw.
+      throw new Error("Failed to encrypt OTP");
+    }
+  }
+
+  await saveOtp(codeToSave, e.from, e.subject ?? null);
+  console.log(`Stored OTP from ${e.from} ("${e.subject ?? ""}")`);
 }

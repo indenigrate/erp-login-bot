@@ -6,15 +6,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #f9fafb;
-      --card-bg: #ffffff;
-      --border: #e5e7eb;
-      --text: #111827;
-      --text-muted: #6b7280;
-      --accent: #2563eb;
-      --accent-hover: #1d4ed8;
-      --input-bg: #ffffff;
-      --input-border: #d1d5db;
+      --bg: #18181b; /* zinc-900 */
+      --card-bg: #27272a; /* zinc-800 */
+      --border: #3f3f46; /* zinc-700 */
+      --text: #f4f4f5; /* zinc-100 */
+      --text-muted: #a1a1aa; /* zinc-400 */
+      --accent: #6366f1; /* indigo-500 */
+      --accent-hover: #4f46e5; /* indigo-600 */
+      --input-bg: #18181b; /* zinc-900 */
+      --input-border: #3f3f46; /* zinc-700 */
       --success: #10b981;
     }
     body {
@@ -130,19 +130,18 @@
       display: table;
     }
 
-    /* Toast Notification */
     #toast {
       position: fixed;
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%) translateY(50px);
-      background: #334155;
-      color: white;
+      background: var(--success);
+      color: #ffffff;
       padding: 10px 20px;
       border-radius: 4px;
       font-weight: 500;
       font-size: 13px;
-      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2), 0 2px 4px -1px rgba(0, 0, 0, 0.1);
       opacity: 0;
       transition: all 0.3s ease;
       z-index: 1000;

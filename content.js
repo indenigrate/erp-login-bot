@@ -1,6 +1,23 @@
 // --- HELPER FUNCTIONS ---
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+async function decryptOtp(encryptedHex, ivHex, token) {
+  try {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const key = await crypto.subtle.importKey("raw", hash, "AES-GCM", false, ["decrypt"]);
+    
+    // Convert hex to Uint8Array
+    const iv = new Uint8Array(ivHex.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
+    const encrypted = new Uint8Array(encryptedHex.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
+    
+    const decryptedBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
+    return new TextDecoder().decode(decryptedBuf);
+  } catch (err) {
+    console.error("[ERP Bot] Decryption failed:", err);
+    return null;
+  }
+}
+
 // --- STATE MACHINE ---
 async function runAutoLoginPipeline(config) {
   console.log("[ERP Bot] Initiating auto-login sequence...");
@@ -25,15 +42,13 @@ async function runAutoLoginPipeline(config) {
   idInput.value = config.userId;
   passInput.value = config.password;
   
-  // Clear the existing question text so we wait for the AJAX refresh
-  const initialQuestionLabel = document.getElementById('question');
-  if (initialQuestionLabel) {
-    initialQuestionLabel.innerText = "loading...";
-  }
-
   // Trigger ERP's XHR fetch
   idInput.dispatchEvent(new Event('input', { bubbles: true }));
+  idInput.dispatchEvent(new Event('change', { bubbles: true }));
   idInput.dispatchEvent(new Event('blur', { bubbles: true })); 
+
+  console.log("[ERP Bot] Waiting 1.5s for ERP AJAX to settle...");
+  await sleep(1500);
 
   // STATE 2: Wait for the Security Question to load
   // STATE 2: Wait for the Security Question to load
@@ -77,6 +92,8 @@ async function runAutoLoginPipeline(config) {
   if (answerInput) {
     answerInput.value = secretAnswers[detectedQuestion];
     answerInput.dispatchEvent(new Event('input', { bubbles: true }));
+    answerInput.dispatchEvent(new Event('change', { bubbles: true }));
+    answerInput.dispatchEvent(new Event('blur', { bubbles: true }));
   }
 
   await sleep(300);
@@ -136,7 +153,27 @@ async function runAutoLoginPipeline(config) {
         const data = await res.json();
         if (data.code) {
           if (data.createdAt > baselineOtpTime) {
-            finalOtp = data.code;
+            let finalOtpCandidate = data.code;
+            
+            // Check if it's an encrypted JSON payload
+            if (finalOtpCandidate.startsWith("{") && finalOtpCandidate.includes("encryptedHex")) {
+              console.log("[ERP Bot] Detected encrypted OTP payload, decrypting...");
+              try {
+                const encData = JSON.parse(finalOtpCandidate);
+                const decrypted = await decryptOtp(encData.encryptedHex, encData.ivHex, config.valTownToken);
+                if (decrypted) {
+                  finalOtpCandidate = decrypted;
+                } else {
+                  console.error("[ERP Bot] Decryption resulted in null.");
+                  break; // Stop if decryption fails to avoid looping with bad data
+                }
+              } catch (e) {
+                console.error("[ERP Bot] Failed to parse/decrypt payload", e);
+                break;
+              }
+            }
+
+            finalOtp = finalOtpCandidate;
             console.log(`[ERP Bot] Successfully extracted NEW code: ${finalOtp} (Expires in: ${Math.round(data.expiresInMs / 1000)}s)`);
             break;
           } else {
