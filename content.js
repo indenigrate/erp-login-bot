@@ -14,11 +14,6 @@ async function runAutoLoginPipeline(config) {
   // STATE 1: Find inputs & inject credentials
   const idInput = document.getElementById('user_id');
   const passInput = document.getElementById('password');
-  const answerInput = document.getElementById('answer');
-  const questionLabel = document.getElementById('question');
-  const sendOtpBtn = document.getElementById('getotp');
-  const otpInput = document.getElementById('email_otp1');
-  const signInBtn = document.getElementById('loginFormSubmitButton');
 
   if (!idInput || !passInput) {
     console.log("[ERP Bot] Form not fully loaded. Waiting...");
@@ -30,6 +25,12 @@ async function runAutoLoginPipeline(config) {
   idInput.value = config.userId;
   passInput.value = config.password;
   
+  // Clear the existing question text so we wait for the AJAX refresh
+  const initialQuestionLabel = document.getElementById('question');
+  if (initialQuestionLabel) {
+    initialQuestionLabel.innerText = "loading...";
+  }
+
   // Trigger ERP's XHR fetch
   idInput.dispatchEvent(new Event('input', { bubbles: true }));
   idInput.dispatchEvent(new Event('blur', { bubbles: true })); 
@@ -41,6 +42,7 @@ async function runAutoLoginPipeline(config) {
   
   for (let i = 0; i < 20; i++) { 
     await sleep(500);
+    const questionLabel = document.getElementById('question');
     const rawQuestionText = questionLabel ? questionLabel.innerText : "";
     
     // Normalize the live ERP text: lowercase and remove ALL extra spaces
@@ -64,17 +66,45 @@ async function runAutoLoginPipeline(config) {
 
   if (!detectedQuestion) {
     // This console log will now print EXACTLY what the ERP is showing so you can debug
-    console.error(`[ERP Bot] Mismatch. ERP is showing: "${questionLabel ? questionLabel.innerText : 'Nothing'}"`);
+    const finalQuestionLabel = document.getElementById('question');
+    console.error(`[ERP Bot] Mismatch. ERP is showing: "${finalQuestionLabel ? finalQuestionLabel.innerText : 'Nothing'}"`);
     return;
   }
 
   // STATE 3: Answer & Request OTP
   console.log(`[ERP Bot] Question detected: "${detectedQuestion}".`);
-  answerInput.value = secretAnswers[detectedQuestion];
-  answerInput.dispatchEvent(new Event('input', { bubbles: true }));
+  const answerInput = document.getElementById('answer');
+  if (answerInput) {
+    answerInput.value = secretAnswers[detectedQuestion];
+    answerInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   await sleep(300);
 
+  // Fetch baseline OTP timestamp BEFORE clicking send OTP
+  let baselineOtpTime = 0;
+  if (config.valTownUrl) {
+    console.log("[ERP Bot] Fetching baseline OTP timestamp...");
+    try {
+      const fetchOptions = config.valTownToken 
+        ? { headers: { "Authorization": `Bearer ${config.valTownToken}` } } 
+        : {};
+      const res = await fetch(config.valTownUrl, fetchOptions);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.code && data.createdAt) {
+          baselineOtpTime = data.createdAt;
+          console.log(`[ERP Bot] Baseline OTP time set: ${baselineOtpTime}`);
+        }
+      } else {
+        console.log(`[ERP Bot] Baseline OTP fetch returned status: ${res.status}`);
+      }
+    } catch (err) {
+      console.log("[ERP Bot] Baseline OTP fetch error, ignoring...");
+    }
+  }
+
+  const sendOtpBtn = document.getElementById('getotp');
   if (sendOtpBtn && !sendOtpBtn.disabled) {
     console.log("[ERP Bot] Requesting OTP...");
     sendOtpBtn.click();
@@ -105,9 +135,13 @@ async function runAutoLoginPipeline(config) {
       if (res.ok) {
         const data = await res.json();
         if (data.code) {
-          finalOtp = data.code;
-          console.log(`[ERP Bot] Successfully extracted code: ${finalOtp} (Expires in: ${Math.round(data.expiresInMs / 1000)}s)`);
-          break;
+          if (data.createdAt > baselineOtpTime) {
+            finalOtp = data.code;
+            console.log(`[ERP Bot] Successfully extracted NEW code: ${finalOtp} (Expires in: ${Math.round(data.expiresInMs / 1000)}s)`);
+            break;
+          } else {
+            console.log("[ERP Bot] Found old OTP, waiting for a new one...");
+          }
         }
       } else if (res.status === 404) {
          console.log("[ERP Bot] Waiting for new OTP to arrive in inbox...");
@@ -122,11 +156,15 @@ async function runAutoLoginPipeline(config) {
 
   // STATE 5: Inject OTP & Sign In
   console.log(`[ERP Bot] OTP received: ${finalOtp}. Signing in!`);
-  otpInput.value = finalOtp;
-  otpInput.dispatchEvent(new Event('input', { bubbles: true }));
+  const otpInput = document.getElementById('email_otp1');
+  if (otpInput) {
+    otpInput.value = finalOtp;
+    otpInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   await sleep(300);
 
+  const signInBtn = document.getElementById('loginFormSubmitButton');
   if (signInBtn) {
     signInBtn.click();
   }
