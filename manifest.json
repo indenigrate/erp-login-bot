@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "ERP Auto-Login Bot",
+  "version": "1.1.0",
+  "description": "Automates the IITKGP ERP login sequence and OTP retrieval.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.val.run/*"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://erp.iitkgp.ac.in/SSOAdministration/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_end"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "erp-autologin@devansh.soni",
+      "strict_min_version": "109.0"
+    }
+  }
+}
