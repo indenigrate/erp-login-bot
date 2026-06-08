@@ -1,6 +1,52 @@
 // --- HELPER FUNCTIONS ---
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Suppress native alerts so they don't block the automated flow
+const script = document.createElement('script');
+script.textContent = `
+  window.alert = function(msg) {
+    console.log('[ERP Bot] Suppressed page alert: ' + msg);
+  };
+`;
+(document.head || document.documentElement).appendChild(script);
+script.remove();
+
+// UI Toast Notification
+function showStatus(message, isError = false) {
+  let toast = document.getElementById('erp-bot-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'erp-bot-toast';
+    toast.style.cssText = `
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #18181b;
+      color: #f4f4f5;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      font-weight: 500;
+      z-index: 999999;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.15);
+      border: 1px solid #3f3f46;
+      border-left: 4px solid #6366f1;
+      transition: all 0.3s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    `;
+    document.body.appendChild(toast);
+  }
+  
+  toast.style.borderLeftColor = isError ? '#ef4444' : '#6366f1';
+  toast.innerHTML = `
+    <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${isError ? '#ef4444' : '#6366f1'}"></span>
+    ${message}
+  `;
+}
+
 async function decryptOtp(encryptedHex, ivHex, token) {
   try {
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -21,6 +67,7 @@ async function decryptOtp(encryptedHex, ivHex, token) {
 // --- STATE MACHINE ---
 async function runAutoLoginPipeline(config) {
   console.log("[ERP Bot] Initiating auto-login sequence...");
+  showStatus("Initiating Auto-Login...");
 
   // Build the questions dictionary from the loaded config
   const secretAnswers = {};
@@ -51,8 +98,8 @@ async function runAutoLoginPipeline(config) {
   await sleep(1500);
 
   // STATE 2: Wait for the Security Question to load
-  // STATE 2: Wait for the Security Question to load
   console.log("[ERP Bot] Waiting for security question...");
+  showStatus("Waiting for security question...");
   let detectedQuestion = null;
   
   for (let i = 0; i < 20; i++) { 
@@ -82,12 +129,15 @@ async function runAutoLoginPipeline(config) {
   if (!detectedQuestion) {
     // This console log will now print EXACTLY what the ERP is showing so you can debug
     const finalQuestionLabel = document.getElementById('question');
-    console.error(`[ERP Bot] Mismatch. ERP is showing: "${finalQuestionLabel ? finalQuestionLabel.innerText : 'Nothing'}"`);
+    const msg = `Mismatch. ERP is showing: "${finalQuestionLabel ? finalQuestionLabel.innerText : 'Nothing'}"`;
+    console.error(`[ERP Bot] ${msg}`);
+    showStatus(msg, true);
     return;
   }
 
   // STATE 3: Answer & Request OTP
   console.log(`[ERP Bot] Question detected: "${detectedQuestion}".`);
+  showStatus("Answering security question...");
   const answerInput = document.getElementById('answer');
   if (answerInput) {
     answerInput.value = secretAnswers[detectedQuestion];
@@ -124,20 +174,23 @@ async function runAutoLoginPipeline(config) {
   const sendOtpBtn = document.getElementById('getotp');
   if (sendOtpBtn && !sendOtpBtn.disabled) {
     console.log("[ERP Bot] Requesting OTP...");
+    showStatus("Requesting OTP...");
     sendOtpBtn.click();
   } else {
     console.error("[ERP Bot] Send OTP button unavailable.");
+    showStatus("Error: Send OTP button unavailable", true);
     return;
   }
 
   // STATE 4: Poll Val Town for OTP
-  // STATE 4: Poll Val Town for OTP
   if (!config.valTownUrl) {
     console.error("[ERP Bot] Val Town URL not configured in settings.");
+    showStatus("Error: Val Town URL not configured", true);
     return;
   }
 
   console.log("[ERP Bot] Polling Val Town endpoint for OTP...");
+  showStatus("Waiting for OTP from Val Town...");
   let finalOtp = null;
 
   for (let i = 0; i < 15; i++) { // Poll every 2s for 30s
@@ -175,9 +228,11 @@ async function runAutoLoginPipeline(config) {
 
             finalOtp = finalOtpCandidate;
             console.log(`[ERP Bot] Successfully extracted NEW code: ${finalOtp} (Expires in: ${Math.round(data.expiresInMs / 1000)}s)`);
+            showStatus(`OTP Received! Signing in...`);
             break;
           } else {
             console.log("[ERP Bot] Found old OTP, waiting for a new one...");
+            showStatus("Waiting for a fresh OTP...");
           }
         }
       } else if (res.status === 404) {
@@ -203,7 +258,14 @@ async function runAutoLoginPipeline(config) {
 
   const signInBtn = document.getElementById('loginFormSubmitButton');
   if (signInBtn) {
+    showStatus("Login complete!");
     signInBtn.click();
+    
+    // Hide toast after 3s
+    setTimeout(() => {
+      const toast = document.getElementById('erp-bot-toast');
+      if (toast) toast.remove();
+    }, 3000);
   }
 }
 
